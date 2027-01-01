@@ -1,0 +1,37 @@
+name: Shared AI checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Inspect changes with the base branch verifier
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TARGET: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          ancestor=$(git merge-base "$BASE" "$TARGET")
+          if git cat-file -e "$BASE:scripts/verify" 2>/dev/null; then
+            git show "$BASE:scripts/verify" > "$RUNNER_TEMP/verify.py"
+            python3 -I "$RUNNER_TEMP/verify.py" --base "$ancestor" --head "$TARGET"
+          else
+            # First installation only. Require the previously audited file set and contents.
+            test "$BASE" = "f8c6bc734fa71bc769257a59cda7d2dab88909d8"
+            reviewed=de8b2ff4da6b7107d070549f3058fec8d11d91ea
+            git merge-base --is-ancestor "$reviewed" "$TARGET"
+            git diff --exit-code --stat "$reviewed" "$TARGET" -- . ':(exclude).github/workflows/shared-ai-guard.yml'
+            git diff --check "$BASE" "$TARGET"
+            git show "$reviewed:scripts/verify" > "$RUNNER_TEMP/verify.py"
+            python3 -I "$RUNNER_TEMP/verify.py" --base "$TARGET" --head "$TARGET"
+          fi
